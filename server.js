@@ -529,21 +529,6 @@ client.on("messageCreate", async (message) => {
     !message.channel.type === "DM" ? message.delete() : null;
   }
 
-  if (
-    message.content.length > 0 &&
-    message.content.toLowerCase().startsWith("!invite")
-  ) {
-    let row = new MessageActionRow().addComponents(
-      new MessageButton()
-        .setURL(
-          "https://discord.com/api/oauth2/authorize?client_id=968378766260846713&permissions=8&scope=bot",
-        )
-        .setStyle("LINK")
-        .setEmoji("📩")
-        .setLabel("Invite Bot"),
-    );
-    message.reply({ components: [row] });
-  }
   if (message.author.bot) return;
   let backupVouch = config.backupVouches.find(
     (v) => v.original === message.channel.id,
@@ -568,341 +553,295 @@ client.on("messageCreate", async (message) => {
       });
     }
   }
-  if (["scan", "nct", "ct"].includes(message.content.toLowerCase())) {
-    //&& shop.scannerWhitelist.find(g => g === message.guild?.id)
-    if (message.type === "REPLY") {
-      const member = message.member;
-      const memberRoleIds = member.roles?.cache?.map((r) => r.id) || [];
-
-      const whitelisted = await whitelist.findOne({
-        serverId: message.guild.id,
-        type: "scanner",
-        $or: [
-          { userId: message.author.id },
-          { roleIds: { $in: memberRoleIds } },
-        ],
-      });
-
-      if (!whitelisted) return; // not whitelisted by userId nor by any role
-
-      let valcore = await getMember("968378766260846713", message.guild);
-      if (!valcore) {
-        message.channel.send(
-          emojis.warning +
-            " I am decommissioning this bot and is transferring **gamepass scanner** to <@968378766260846713>.\n\nPlease add the bot using this link: [click me](https://discord.com/api/oauth2/authorize?client_id=968378766260846713&permissions=8&scope=bot)",
-        );
-      }
-      if (client.user.id == "1178955230608625704") return;
-      let msg = await message.channel.messages.fetch(
-        message.reference.messageId,
-      );
-      if (!msg) return;
-
-      try {
-        let args = getArgs(msg.content);
-        if (args.length < 1 || !msg.content.includes("roblox.com")) {
-          return message.reply("⚠️ No roblox links were found!");
-        }
-
-        await message.react(emojis.loading);
-
-        let commandType = message.content.toLowerCase();
-        const robloxLinks = args.filter(l => l.includes("roblox.com"));
-
-        // Process all links in parallel
-        const results = await Promise.all(robloxLinks.map(async (link) => {
-          let priceAuth = null;
-          let rawAuth = null;
-          let ctValue = null;
-          let isGameHidden = false;
-          let gameHiddenReason = "";
-          let isForSale = false;
-
-          const idMatch = link.match(/(game-pass|gamepasses|catalog)\/(\d+)/i);
-          const itemId = idMatch ? idMatch[2] : null;
-          const isGamePass = idMatch && /game-pass|gamepasses/i.test(idMatch[1]);
-          const isCatalog = itemId && /catalog/i.test(link);
-
-          if (isGamePass && itemId) {
-            // Use product-info JSON API — much faster than scraping full HTML
-            const gpRes = await fetch(
-              `https://apis.roblox.com/game-passes/v1/game-passes/${itemId}/product-info`,
-              { headers: { Cookie: process.env.Cookie, Accept: "application/json" } },
-            );
-            const gpData = await gpRes.json();
-
-            if (!gpData.errors) {
-              priceAuth = gpData.PriceInRobux ?? null;
-              rawAuth = Number(priceAuth);
-              isForSale = gpData.IsForSale === true;
-              ctValue = !isNaN(rawAuth) ? Math.floor(rawAuth * 0.7) : rawAuth;
-            }
-          } else if (isCatalog && itemId) {
-            // Fallback to catalog endpoint for shirt/pants
-            const res = await fetch(
-              `https://catalog.roblox.com/v1/catalog/items/${itemId}/details?itemType=Asset`,
-            );
-            const json = await res.json();
-            if (json.errors) {
-              priceAuth = "Can't scan catalog items";
-            } else {
-              priceAuth = json.price;
-            }
-            rawAuth = Number(priceAuth);
-            ctValue = !isNaN(rawAuth) ? Math.floor(rawAuth * 0.7) : rawAuth;
-          } else {
-            priceAuth = "Unsupported link";
-          }
-
-          return { link, priceAuth, rawAuth, ctValue, isGameHidden, gameHiddenReason, isForSale };
-        }));
-
-        // Build output from results
-        let content = "";
-        let count = 0;
-        let total = 0;
-
-        for (const { link, priceAuth, rawAuth, ctValue, isGameHidden, gameHiddenReason, isForSale } of results) {
-          count++;
-          if (commandType === "scan") {
-            const hiddenFlag = isGameHidden
-              ? `-# ${emojis.warning} **The gamepass is not accessible. (${gameHiddenReason})**\n`
-              : "";
-            const notFsFlag = !isForSale ? `-# ${emojis.warning} **The gamepass is not on sale.**\n` : "";
-
-            content += `${count}. ${link}\n`;
-            if (!isNaN(rawAuth)) {
-              content += `Price: ${priceAuth}\n`;
-              content += `You will receive: **${ctValue}** ${emojis.robux}\n`;
-            }
-            if (hiddenFlag) content += hiddenFlag;
-            if (notFsFlag) content += notFsFlag;
-            content += `\n`;
-          } else if (commandType === "nct") {
-            if (!isNaN(rawAuth)) total += rawAuth;
-            content += `${priceAuth}: ${link}\n`;
-          } else if (commandType === "ct") {
-            if (!isNaN(ctValue)) total += ctValue;
-            content += `${ctValue}: ${link}\n`;
-          }
-        }
-
-        // Final summary and send
-        const errNote = content.includes("NaN")
-          ? `\n${emojis.warning} A link resulted in an invalid price. Rescan is recommended.`
-          : "";
-
-        if (commandType === "nct") {
-          content += `\n\n${count} gamepass link${count > 1 ? "s" : ""} (NCT): ${total}${errNote}`;
-        } else if (commandType === "ct") {
-          content += `\n\n${count} gamepass link${count > 1 ? "s" : ""} (CT): ${total}${errNote}`;
-        }
-
-        await safeSend(message.channel, content);
-      } catch (err) {
-        message.reply(err.message);
-      }
-    }
-  }
-
-  if (
-  message.content.toLowerCase().startsWith("max:") &&
-  shop.scannerWhitelist.find((g) => g === message.guild?.id)
-) {
-  if (message.type === "REPLY") {
-    const msg = await message.channel.messages.fetch(
-      message.reference.messageId,
-    );
-
-    if (!msg) return;
-
-    try {
-      const args = getArgs(msg.content);
-      const msgArgs = getArgs(message.content);
-
-      let count = 0;
-      let total = 0;
-      let max = msgArgs[1];
-
-      if (isNaN(max))
-        return message.reply(
-          emojis.warning + " Please input a valid maximum amount!",
-        );
-
-      max = Number(max);
-
-      if (args.length < 1 || !msg.content.includes("roblox.com"))
-        return message.reply("⚠️ No roblox links was found!");
-
-      await message.react(emojis.loading);
-
-      let prices = [];
-      let csrfToken = handler.cToken();
-
-      const authHeaders = () => ({
-        "Content-Type": "application/json",
-        Accept: "*/*",
-        "x-csrf-token": csrfToken,
-        Cookie: process.env.Cookie,
-      });
-
-      async function fetchGamePassPrice(itemId) {
-        const gpRes = await fetch(
-          `https://www.roblox.com/game-pass/${itemId}`,
-          {
-            headers: {
-              Cookie: process.env.Cookie,
-              Accept: "text/html",
-              "User-Agent": "Mozilla/5.0",
-            },
-          },
-        );
-        const gpHtml = await gpRes.text();
-        const priceMatch = gpHtml.match(/data-expected-price="([^"]*)"/);
-        const label = priceMatch ? priceMatch[1] : null;
-        return {
-          price: label !== null ? Number(label) : NaN,
-          label,
-        };
-      }
-
-      async function fetchCatalogPrice(itemId) {
-        const res = await fetch(
-          `https://catalog.roblox.com/v1/catalog/items/${itemId}/details?itemType=Asset`,
-        );
-        const json = await res.json();
-
-        if (json?.errors) {
-          return { price: NaN, label: "Can't scan catalog items" };
-        }
-
-        return {
-          price: Number(json?.price),
-          label: json?.price,
-        };
-      }
-
-      function findClosestSum(items, maxSum) {
-        items = items
-          .map((item, index) => ({ ...item, index }))
-          .filter((item) => Number.isFinite(item.price));
-
-        function helper(i, remainingSum, memo) {
-          if (i === items.length || remainingSum === 0)
-            return { sum: 0, chosen: [], notChosen: items.slice(i) };
-
-          if (memo[i][remainingSum] !== undefined) return memo[i][remainingSum];
-
-          let result1 = helper(i + 1, remainingSum, memo);
-          result1.notChosen = [items[i], ...result1.notChosen];
-
-          let result2 = { sum: 0, chosen: [], notChosen: [] };
-          if (items[i].price <= remainingSum) {
-            let subResult = helper(
-              i + 1,
-              remainingSum - items[i].price,
-              memo,
-            );
-            result2.sum = subResult.sum + items[i].price;
-            result2.chosen = [items[i], ...subResult.chosen];
-            result2.notChosen = subResult.notChosen;
-          }
-
-          let result;
-          if (result2.sum > result1.sum) {
-            result = result2;
-          } else if (result2.sum === result1.sum) {
-            if (result2.chosen.length < result1.chosen.length) {
-              result = result2;
-            } else if (result2.chosen.length === result1.chosen.length) {
-              result = result2.chosen.some(
-                (item, index) => item.index < result1.chosen[index]?.index,
-              )
-                ? result2
-                : result1;
-            } else {
-              result = result1;
-            }
-          } else {
-            result = result1;
-          }
-
-          memo[i][remainingSum] = result;
-          return result;
-        }
-
-        let memo = Array.from({ length: items.length + 1 }, () =>
-          Array(maxSum + 1).fill(undefined),
-        );
-
-        return helper(0, maxSum, memo);
-      }
-
-      for (let i in args) {
-        const link = args[i].replace(",", "");
-        if (!link.includes("roblox.com")) continue;
-
-        count++;
-
-        let price = NaN;
-        let content = "";
-        const idMatch = link.match(/(game-pass|gamepasses|catalog)\/(\d+)/i);
-        const itemId = idMatch ? idMatch[2] : null;
-        const isGamePass = idMatch && /game-pass|gamepasses/i.test(idMatch[1]);
-        const isCatalog = itemId && /catalog/i.test(link);
-
-        if (isGamePass && itemId) {
-          const result = await fetchGamePassPrice(itemId);
-          price = result.price;
-          content = `${result.label}: ${link}`;
-        } else if (isCatalog && itemId) {
-          const result = await fetchCatalogPrice(itemId);
-          price = result.price;
-          content = `${result.label}: ${link}`;
-        } else {
-          content = `Unsupported link: ${link}`;
-        }
-
-        prices.push({
-          price,
-          content,
-        });
-      }
-
-      let result = findClosestSum(prices, max);
-      let content = emojis.check + " **INCLUDED**\n";
-
-      for (let i in result.chosen) {
-        total += result.chosen[i].price;
-        content += result.chosen[i].content + "\n";
-      }
-
-      content += emojis.x + " **EXCLUDED**\n";
-      for (let i in result.notChosen) {
-        content += result.notChosen[i].content + "\n";
-      }
-
-      content += "\nTotal summary: " + total + "/" + max;
-
-      let err = content.includes("NaN")
-        ? "\n" +
-          emojis.warning +
-          " A link resulted an invalid price. Rescan is recommended."
-        : "";
-
-      await message.channel.send(content + err);
-    } catch (err) {
-      console.log(err);
-      message.reply(err.message);
-    }
-  }
-}
 }); //END MESSAGE CREATE
 
+/*
+GAMEPASS SCANNER (slash + message context menu)
+Replaces the old reply-based "scan" / "nct" / "ct" / "max:" message commands,
+which needed the Message Content intent.
+*/
+const SCAN_MODES = ["scan", "nct", "ct"];
+// Message context menu names -> scan mode
+const SCAN_CONTEXT_MENUS = {
+  "Scan Gamepasses": "scan",
+  "Gamepass NCT Total": "nct",
+  "Gamepass CT Total": "ct",
+};
+
+function extractRobloxLinks(text) {
+  return (text || "")
+    .split(/[\s,]+/)
+    .map((l) => l.trim())
+    .filter((l) => l.toLowerCase().includes("roblox.com"));
+}
+
+// Returns null if allowed, otherwise an error message to show the user
+async function checkScannerAccess(inter) {
+  if (!inter.guild) return emojis.warning + " This command can only be used in a server.";
+  const memberRoleIds = inter.member?.roles?.cache?.map((r) => r.id) || inter.member?.roles || [];
+  const whitelisted = await whitelist.findOne({
+    serverId: inter.guild.id,
+    type: "scanner",
+    $or: [{ userId: inter.user.id }, { roleIds: { $in: memberRoleIds } }],
+  });
+  if (!whitelisted) return emojis.warning + " You are not whitelisted to use the gamepass scanner in this server.";
+  return null;
+}
+
+async function sendScannerNotice(inter) {
+  let valcore = await getMember("968378766260846713", inter.guild);
+  if (!valcore && inter.channel) {
+    await inter.channel
+      .send(
+        emojis.warning +
+          " I am decommissioning this bot and is transferring **gamepass scanner** to <@968378766260846713>.\n\nPlease add the bot using this link: [click me](https://discord.com/api/oauth2/authorize?client_id=968378766260846713&permissions=8&scope=bot)",
+      )
+      .catch(() => null);
+  }
+}
+
+// Sends long output as a .txt file instead of failing on the 2000 char limit
+async function editReplyLong(inter, content) {
+  if (content.length > 2000) {
+    const attachment = new MessageAttachment(Buffer.from(content, "utf-8"), "scan.txt");
+    return inter.editReply({ files: [attachment] });
+  }
+  return inter.editReply({ content });
+}
+
+async function fetchScanPrice(link) {
+  let priceAuth = null;
+  let rawAuth = null;
+  let ctValue = null;
+  let isForSale = false;
+
+  const idMatch = link.match(/(game-pass|gamepasses|catalog)\/(\d+)/i);
+  const itemId = idMatch ? idMatch[2] : null;
+  const isGamePass = idMatch && /game-pass|gamepasses/i.test(idMatch[1]);
+  const isCatalog = itemId && /catalog/i.test(link);
+
+  if (isGamePass && itemId) {
+    const gpRes = await fetch(
+      `https://apis.roblox.com/game-passes/v1/game-passes/${itemId}/product-info`,
+      { headers: { Cookie: process.env.Cookie, Accept: "application/json" } },
+    );
+    const gpData = await gpRes.json();
+    if (!gpData.errors) {
+      priceAuth = gpData.PriceInRobux ?? null;
+      rawAuth = Number(priceAuth);
+      isForSale = gpData.IsForSale === true;
+      ctValue = !isNaN(rawAuth) ? Math.floor(rawAuth * 0.7) : rawAuth;
+    }
+  } else if (isCatalog && itemId) {
+    const res = await fetch(
+      `https://catalog.roblox.com/v1/catalog/items/${itemId}/details?itemType=Asset`,
+    );
+    const json = await res.json();
+    priceAuth = json.errors ? "Can't scan catalog items" : json.price;
+    rawAuth = Number(priceAuth);
+    ctValue = !isNaN(rawAuth) ? Math.floor(rawAuth * 0.7) : rawAuth;
+  } else {
+    priceAuth = "Unsupported link";
+  }
+
+  return { link, priceAuth, rawAuth, ctValue, isForSale };
+}
+
+async function buildScanOutput(links, mode) {
+  const results = await Promise.all(links.map(fetchScanPrice));
+  let content = "";
+  let count = 0;
+  let total = 0;
+
+  for (const { link, priceAuth, rawAuth, ctValue, isForSale } of results) {
+    count++;
+    if (mode === "scan") {
+      content += `${count}. ${link}\n`;
+      if (!isNaN(rawAuth)) {
+        content += `Price: ${priceAuth}\n`;
+        content += `You will receive: **${ctValue}** ${emojis.robux}\n`;
+      }
+      if (!isForSale) content += `-# ${emojis.warning} **The gamepass is not on sale.**\n`;
+      content += `\n`;
+    } else if (mode === "nct") {
+      if (!isNaN(rawAuth)) total += rawAuth;
+      content += `${priceAuth}: ${link}\n`;
+    } else if (mode === "ct") {
+      if (!isNaN(ctValue)) total += ctValue;
+      content += `${ctValue}: ${link}\n`;
+    }
+  }
+
+  const errNote = content.includes("NaN")
+    ? `\n${emojis.warning} A link resulted in an invalid price. Rescan is recommended.`
+    : "";
+  if (mode === "nct" || mode === "ct") {
+    content += `\n\n${count} gamepass link${count > 1 ? "s" : ""} (${mode.toUpperCase()}): ${total}${errNote}`;
+  }
+  return content;
+}
+
+async function runScan(inter, text, mode) {
+  const denied = await checkScannerAccess(inter);
+  if (denied) return inter.reply({ content: denied, ephemeral: true });
+  if (client.user.id == "1178955230608625704") {
+    await sendScannerNotice(inter);
+    return inter.reply({ content: emojis.warning + " The gamepass scanner has moved to <@968378766260846713>.", ephemeral: true });
+  }
+
+  const links = extractRobloxLinks(text);
+  if (links.length < 1) return inter.reply({ content: "⚠️ No roblox links were found!", ephemeral: true });
+
+  await inter.deferReply();
+  await sendScannerNotice(inter);
+  try {
+    await editReplyLong(inter, await buildScanOutput(links, mode));
+  } catch (err) {
+    console.log(err);
+    await inter.editReply({ content: emojis.warning + " " + err.message });
+  }
+}
+
+function findClosestSum(items, maxSum) {
+  items = items
+    .map((item, index) => ({ ...item, index }))
+    .filter((item) => Number.isFinite(item.price));
+
+  function helper(i, remainingSum, memo) {
+    if (i === items.length || remainingSum === 0)
+      return { sum: 0, chosen: [], notChosen: items.slice(i) };
+
+    if (memo[i][remainingSum] !== undefined) return memo[i][remainingSum];
+
+    let result1 = helper(i + 1, remainingSum, memo);
+    result1.notChosen = [items[i], ...result1.notChosen];
+
+    let result2 = { sum: 0, chosen: [], notChosen: [] };
+    if (items[i].price <= remainingSum) {
+      let subResult = helper(i + 1, remainingSum - items[i].price, memo);
+      result2.sum = subResult.sum + items[i].price;
+      result2.chosen = [items[i], ...subResult.chosen];
+      result2.notChosen = subResult.notChosen;
+    }
+
+    let result;
+    if (result2.sum > result1.sum) {
+      result = result2;
+    } else if (result2.sum === result1.sum) {
+      if (result2.chosen.length < result1.chosen.length) {
+        result = result2;
+      } else if (result2.chosen.length === result1.chosen.length) {
+        result = result2.chosen.some(
+          (item, index) => item.index < result1.chosen[index]?.index,
+        )
+          ? result2
+          : result1;
+      } else {
+        result = result1;
+      }
+    } else {
+      result = result1;
+    }
+
+    memo[i][remainingSum] = result;
+    return result;
+  }
+
+  let memo = Array.from({ length: items.length + 1 }, () =>
+    Array(maxSum + 1).fill(undefined),
+  );
+
+  return helper(0, maxSum, memo);
+}
+
+async function fetchMaxPrice(link) {
+  const idMatch = link.match(/(game-pass|gamepasses|catalog)\/(\d+)/i);
+  const itemId = idMatch ? idMatch[2] : null;
+  const isGamePass = idMatch && /game-pass|gamepasses/i.test(idMatch[1]);
+  const isCatalog = itemId && /catalog/i.test(link);
+
+  if (isGamePass && itemId) {
+    const gpRes = await fetch(`https://www.roblox.com/game-pass/${itemId}`, {
+      headers: {
+        Cookie: process.env.Cookie,
+        Accept: "text/html",
+        "User-Agent": "Mozilla/5.0",
+      },
+    });
+    const gpHtml = await gpRes.text();
+    const priceMatch = gpHtml.match(/data-expected-price="([^"]*)"/);
+    const label = priceMatch ? priceMatch[1] : null;
+    return { price: label !== null ? Number(label) : NaN, content: `${label}: ${link}` };
+  }
+  if (isCatalog && itemId) {
+    const res = await fetch(
+      `https://catalog.roblox.com/v1/catalog/items/${itemId}/details?itemType=Asset`,
+    );
+    const json = await res.json();
+    if (json?.errors) return { price: NaN, content: `Can't scan catalog items: ${link}` };
+    return { price: Number(json?.price), content: `${json?.price}: ${link}` };
+  }
+  return { price: NaN, content: `Unsupported link: ${link}` };
+}
+
+async function runMax(inter, text, max) {
+  if (!shop.scannerWhitelist.find((g) => g === inter.guild?.id))
+    return inter.reply({ content: emojis.warning + " This server is not whitelisted for this command.", ephemeral: true });
+  if (!Number.isInteger(max) || max < 0)
+    return inter.reply({ content: emojis.warning + " Please input a valid maximum amount!", ephemeral: true });
+
+  const links = extractRobloxLinks(text);
+  if (links.length < 1) return inter.reply({ content: "⚠️ No roblox links was found!", ephemeral: true });
+
+  await inter.deferReply();
+  try {
+    const prices = [];
+    for (const link of links) prices.push(await fetchMaxPrice(link));
+
+    const result = findClosestSum(prices, max);
+    let total = 0;
+    let content = emojis.check + " **INCLUDED**\n";
+    for (const item of result.chosen) {
+      total += item.price;
+      content += item.content + "\n";
+    }
+    content += emojis.x + " **EXCLUDED**\n";
+    for (const item of result.notChosen) content += item.content + "\n";
+    content += "\nTotal summary: " + total + "/" + max;
+    if (content.includes("NaN"))
+      content += "\n" + emojis.warning + " A link resulted an invalid price. Rescan is recommended.";
+
+    await editReplyLong(inter, content);
+  } catch (err) {
+    console.log(err);
+    await inter.editReply({ content: emojis.warning + " " + err.message });
+  }
+}
+
 client.on("interactionCreate", async (inter) => {
+  // ── Message context menu: right-click a message > Apps > Scan ─────────────
+  if (inter.isMessageContextMenu() && SCAN_CONTEXT_MENUS[inter.commandName]) {
+    return runScan(inter, inter.targetMessage?.content, SCAN_CONTEXT_MENUS[inter.commandName]);
+  }
+
   if (inter.isCommand()) {
     let cname = inter.commandName;
-    if (cname === "giveperms") {
+    if (SCAN_MODES.includes(cname)) {
+      return runScan(inter, inter.options.getString("links"), cname);
+    } else if (cname === "max") {
+      return runMax(inter, inter.options.getString("links"), inter.options.getInteger("amount"));
+    } else if (cname === "invite") {
+      let row = new MessageActionRow().addComponents(
+        new MessageButton()
+          .setURL(
+            "https://discord.com/api/oauth2/authorize?client_id=968378766260846713&permissions=8&scope=bot",
+          )
+          .setStyle("LINK")
+          .setEmoji("📩")
+          .setLabel("Invite Bot"),
+      );
+      return inter.reply({ components: [row] });
+    } else if (cname === "giveperms") {
       const options = inter.options._hoistedOptions;
       // expected options: user, server_id, role, (optional) expiration_days, (optional) type
       const roleOpt = options.find((a) => a.name === "role");

@@ -16,6 +16,49 @@ module.exports = {
   deleteSlashes: ['1272095323275132990'],
   slashes: [
     {
+      name: 'scan',
+      type: 1,
+      description: 'Scan Roblox gamepass links and show prices',
+      options: [
+        { name: 'links', type: 3, description: 'Gamepass links (separate with spaces)', required: true },
+      ]
+    },
+    {
+      name: 'nct',
+      type: 1,
+      description: 'Total of gamepass prices (not covered tax)',
+      options: [
+        { name: 'links', type: 3, description: 'Gamepass links (separate with spaces)', required: true },
+      ]
+    },
+    {
+      name: 'ct',
+      type: 1,
+      description: 'Total of gamepass prices after tax (covered tax)',
+      options: [
+        { name: 'links', type: 3, description: 'Gamepass links (separate with spaces)', required: true },
+      ]
+    },
+    {
+      name: 'max',
+      type: 1,
+      description: 'Pick the gamepasses whose total gets closest to a maximum amount',
+      options: [
+        { name: 'amount', type: 4, description: 'Maximum total amount', required: true, min_value: 0 },
+        { name: 'links', type: 3, description: 'Gamepass links (separate with spaces)', required: true },
+      ]
+    },
+    {
+      name: 'invite',
+      type: 1,
+      description: 'Get the bot invite link',
+    },
+    // Message context menus (right-click a message > Apps). Discord still
+    // sends the target message's content for these without the Message Content intent.
+    { name: 'Scan Gamepasses', type: 3 },
+    { name: 'Gamepass NCT Total', type: 3 },
+    { name: 'Gamepass CT Total', type: 3 },
+    {
       name: 'eligible',
       type: 1,
       description: 'Check group payout eligibility',
